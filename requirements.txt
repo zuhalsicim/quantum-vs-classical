@@ -3,4 +3,4 @@ scipy==1.18.1
 scikit-learn==1.9.1
 pennylane==0.45.1
 pennylane-lightning==0.45.0
-autograd==1.8.0
+autograd==1.9.1
