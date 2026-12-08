@@ -167,12 +167,14 @@ def noise_study(
 ) -> dict[str, Any]:
     """The same trained models on circuits with a depolarizing channel after every gate (exact probabilities, no
     shots, no retraining of the VQC; the SVM is refit on the noisy training Gram matrix with the same C)."""
-    from qvc import kernels
+    from qvc import kernels, models
 
-    m, fit, _ = vqc_fit
+    model, fit, _ = vqc_fit
+    if not isinstance(model, models.VQC):
+        raise TypeError("gate noise is applied by VQC.prob only")
     out: dict[str, dict[str, Any]] = {"vqc": {}, "qk_svm": {}}
     for p in cfg["noise_p"]:
-        prob = np.asarray(m.prob(sp.x_test, fit["weights"], p_noise=p), dtype=np.float64)
+        prob = np.asarray(model.prob(sp.x_test, fit["weights"], p_noise=p), dtype=np.float64)
         out["vqc"][str(p)] = {**_metrics(sp.y_test, prob), "mean_abs_margin": float(np.mean(np.abs(prob - 0.5)))}
         ktr, kte = kernels.noisy_grams(sp.x_train, sp.x_test, qk["bandwidth"], cfg["iqp_repeats"], p)
         pred, prob = kernels.fit_svm(ktr, kte, sp.y_train, qk["C"], seed)

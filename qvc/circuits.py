@@ -77,25 +77,33 @@ def vqc_param_count(n: int, layers: int) -> int:
     return 2 * n * layers
 
 
+def _iqp_gates(x: Any, n: int, bandwidth: float, repeats: int) -> list[tuple[Any, tuple[Any, ...], list[int]]]:
+    """Unitary gates of the feature map, in the order ``iqp_ops`` applies them.
+
+    Each entry is ``(operation, angles, wires)``. ``iqp_inverse_ops`` is this list reversed, with the angles negated,
+    so a gate added here is in the dagger. There is no second handwritten list.
+    """
+    a = bandwidth * onp.pi * x
+    gates: list[tuple[Any, tuple[Any, ...], list[int]]] = []
+    for _ in range(repeats):
+        for i in range(n):
+            gates.append((qml.Hadamard, (), [i]))
+        for i in range(n):
+            gates.append((qml.RZ, (a[..., i],), [i]))
+        for i, j in combinations(range(n), 2):
+            gates.append((qml.IsingZZ, (a[..., i] * a[..., j],), [i, j]))
+    return gates
+
+
 def iqp_ops(x: Any, n: int, bandwidth: float, repeats: int, p: float = 0.0, noise_first: bool = False) -> None:
     """Gate sequence of the feature map. With p > 0 the channel acts on a gate's wires after the gate, or before it
     when noise_first is set (used for the Heisenberg-picture form of the noisy kernel, see noisy_kernel)."""
-    a = bandwidth * onp.pi * x
-
-    def gate(op: Any, wires: list[int], *args: Any) -> None:
+    for op, angles, wires in _iqp_gates(x, n, bandwidth, repeats):
         if noise_first:
             _noise(p, wires)
-        op(*args, wires=wires)
+        op(*angles, wires=wires)
         if not noise_first:
             _noise(p, wires)
-
-    for _ in range(repeats):
-        for i in range(n):
-            gate(qml.Hadamard, [i])
-        for i in range(n):
-            gate(qml.RZ, [i], a[..., i])
-        for i, j in combinations(range(n), 2):
-            gate(qml.IsingZZ, [i, j], a[..., i] * a[..., j])
 
 
 @cache
@@ -170,18 +178,10 @@ def _kernel_circuit_qnode(n: int, repeats: int, p: float, p_readout: float = 0.0
 
 
 def iqp_inverse_ops(x: Any, n: int, bandwidth: float, repeats: int, p: float = 0.0) -> None:
-    """U(x)^dagger written out gate by gate (reverse order, negated angles), so noise can follow each gate."""
-    a = bandwidth * onp.pi * x
-    for _ in range(repeats):
-        for i, j in reversed(list(combinations(range(n), 2))):
-            qml.IsingZZ(-a[..., i] * a[..., j], wires=[i, j])
-            _noise(p, [i, j])
-        for i in reversed(range(n)):
-            qml.RZ(-a[..., i], wires=i)
-            _noise(p, [i])
-        for i in reversed(range(n)):
-            qml.Hadamard(wires=i)
-            _noise(p, [i])
+    """U(x)^dagger from the forward gate sequence: reverse order, negated angles, noise after each gate."""
+    for op, angles, wires in reversed(_iqp_gates(x, n, bandwidth, repeats)):
+        op(*tuple(-angle for angle in angles), wires=wires)
+        _noise(p, wires)
 
 
 def kernel_probs(

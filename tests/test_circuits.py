@@ -84,6 +84,51 @@ def test_iqp_feature_map_matches_numpy_and_the_pennylane_template(n: int) -> Non
         assert abs(np.vdot(np.asarray(template()), ours)) == pytest.approx(1.0, abs=1e-12)
 
 
+def test_dagger_includes_every_forward_gate() -> None:
+    """A gate added to the forward map and missing from the dagger fails here, including its angle and wires.
+
+    Noise still follows each dagger gate, on that gate's wires, and is not part of the unitary comparison.
+    """
+    x = np.array([0.2, 0.5, 0.9, 0.1])
+
+    def queued(build: Any) -> list[Any]:
+        with qml.queuing.AnnotatedQueue() as q:
+            build()
+        tape = qml.tape.QuantumScript.from_queue(q)
+        return list(tape.operations)
+
+    def unitaries(ops: list[Any]) -> list[Any]:
+        return [op for op in ops if op.name != "DepolarizingChannel"]
+
+    forward = unitaries(queued(lambda: circuits.iqp_ops(x, 4, 0.5, 2)))
+    inverse = unitaries(queued(lambda: circuits.iqp_inverse_ops(x, 4, 0.5, 2)))
+    assert forward
+    assert len(inverse) == len(forward)
+    for fwd, inv in zip(reversed(forward), inverse, strict=True):
+        assert inv.name == fwd.name
+        assert list(inv.wires) == list(fwd.wires)
+        got = [np.asarray(value, dtype=np.float64) for value in inv.parameters]
+        expected = [-np.asarray(value, dtype=np.float64) for value in fwd.parameters]
+        assert len(got) == len(expected)
+        for actual, want in zip(got, expected, strict=True):
+            np.testing.assert_allclose(actual, want, atol=1e-12)
+
+    noisy = queued(lambda: circuits.iqp_inverse_ops(x, 4, 0.5, 1, p=0.2))
+    index = 0
+    saw_gate = False
+    while index < len(noisy):
+        gate = noisy[index]
+        assert gate.name != "DepolarizingChannel"
+        saw_gate = True
+        index += 1
+        for wire in gate.wires:
+            channel = noisy[index]
+            assert channel.name == "DepolarizingChannel"
+            assert list(channel.wires) == [wire]
+            index += 1
+    assert saw_gate
+
+
 def test_iqp_inverse_gate_names_are_the_reverse_of_the_forward_names() -> None:
     """The inverse is the forward gate list written backwards, so the names reverse too."""
     x = np.array([0.2, 0.5, 0.9, 0.1])

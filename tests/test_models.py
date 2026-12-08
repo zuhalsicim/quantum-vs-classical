@@ -3,6 +3,7 @@
 
 """The two gradient-trained models get the same budget, and the metrics are the standard ones."""
 
+import inspect
 from typing import Any
 
 import numpy as np
@@ -31,6 +32,22 @@ def test_adam_finds_the_minimum_of_a_quadratic() -> None:
     w, curve = models.adam(lambda w_in: pnp_mod.sum((w_in - target) ** 2), np.zeros(3), 0.1, 300)
     np.testing.assert_allclose(w, target, atol=1e-3)
     assert curve[-1] < curve[0]
+
+
+def test_mlp_prob_does_not_accept_a_noise_channel() -> None:
+    """The classical net has no channel parameters. Passing noise is a TypeError, not a discarded argument."""
+    rng = np.random.default_rng(0)
+    mlp = models.MLP(3, 2)
+    x = rng.uniform(0, 1, (4, 3))
+    weights = mlp.init(rng)
+    names = set(inspect.signature(models.MLP.prob).parameters)
+    assert "p_noise" not in names and "p_readout" not in names
+    assert {"p_noise", "p_readout"} <= set(inspect.signature(models.VQC.prob).parameters)
+    call: Any = mlp.prob
+    with pytest.raises(TypeError):
+        call(x, weights, p_noise=0.1)
+    with pytest.raises(TypeError):
+        call(x, weights, p_readout=0.1)
 
 
 def test_both_models_output_probabilities() -> None:

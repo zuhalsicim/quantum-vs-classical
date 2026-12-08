@@ -107,8 +107,7 @@ class MLP:
             dtype=onp.float64,
         )
 
-    def prob(self, x: Any, w: Any, p_noise: float = 0.0, p_readout: float = 0.0) -> Any:
-        _ = (p_noise, p_readout)
+    def prob(self, x: Any, w: Any) -> Any:
         pnp_mod: Any = pnp
         d, h = self.d, self.hidden
         w1 = w[: d * h].reshape(d, h)
